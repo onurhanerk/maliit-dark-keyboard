@@ -10,8 +10,41 @@ import json, os, sys
 row, gap, height = float(sys.argv[1]), float(sys.argv[2]), float(sys.argv[3]) / 100
 d = json.load(open("/usr/share/maliit/keyboard2/devices/tablet.json"))
 d.update(keyMargins=gap, rowMarginLandscape=row, rowMarginPortrait=row,
-         keyboardHeightLandscape=height, keyboardHeightPortrait=round(height * 0.91, 3))
+         keyboardHeightLandscape=height, keyboardHeightPortrait=round(height * 0.91, 3),
+         # Öneri satırının yazısı = satır yüksekliği - 6 x top_margin; varsayılan (1) kısa tuşlarda yazıyı eksiye düşürüyordu
+         top_margin=0.4)
 json.dump(d, open(os.path.expanduser("~/.local/share/maliit/keyboard2/devices/tablet.json"), "w"), indent=2)
+PY
+
+# Tuş sesi: tok, kısa bir tık sentezlenir (düşük "tok" vuruşu + hafif üst tık).
+# Seviye: %100 = tepe tam ölçeğin yarısı, %200 = tam ölçek. Tıkı maliit-tus-sunucu çalar
+# (Maliit'in Qt5 QSoundEffect'i PipeWire'da ses çıkarmıyor); Maliit'e sessiz dosya verilir, çift tık olmasın.
+python3 - "$(get tusSesiSeviyesi 100)" <<'PY'
+import array, math, os, random, subprocess, sys, wave
+level = max(0, min(300, float(sys.argv[1]))) / 100
+rate, n = 44100, int(44100 * 0.045)
+random.seed(1)
+mono = []
+for i in range(n):
+    t = i / rate
+    attack = min(1.0, t / 0.0008)
+    thump = math.sin(2 * math.pi * 140 * t) * math.exp(-t / 0.009)            # gövde
+    knock = 0.55 * math.sin(2 * math.pi * 420 * t) * math.exp(-t / 0.004)     # tok
+    tick = 0.25 * (random.random() * 2 - 1) * math.exp(-t / 0.0012)           # ön tık
+    mono.append(attack * (thump + knock) + tick)
+peak = max(abs(x) for x in mono)
+gain = level * 16384 / peak
+frames = array.array("h")
+for x in mono:
+    v = max(-32768, min(32767, int(x * gain)))
+    frames.extend((v, v))
+d = os.path.expanduser("~/.local/share/maliit-siyah")
+os.makedirs(d, exist_ok=True)
+for name, data in (("tik.wav", frames), ("sessiz.wav", array.array("h", bytes(len(frames) * 2)))):
+    with wave.open(os.path.join(d, name), "w") as out:
+        out.setnchannels(2); out.setsampwidth(2); out.setframerate(rate)
+        out.writeframes(data.tobytes())
+subprocess.run(["gsettings", "set", "org.maliit.keyboard.maliit", "key-press-feedback-sound", os.path.join(d, "sessiz.wav")])
 PY
 
 # Kısayol satırı (Esc, Tab, Ctrl, Alt, Del, oklar, gizle) ve rakam satırı dil dosyalarının kopyasına eklenir

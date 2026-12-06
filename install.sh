@@ -13,7 +13,7 @@ AUTOSTART="$HOME/.config/autostart"
 echo "==> Installing required packages (your password may be asked) / Gerekli paketler kuruluyor"
 sudo apt-get install -y maliit-keyboard python3-pyqt5 qml-module-qt-labs-settings \
     qml-module-qtquick-controls2 qml-module-qtquick-templates2 libkf5config-bin \
-    libglib2.0-bin qtchooser libwayland-client0 gcc python3-evdev
+    libglib2.0-bin qtchooser libwayland-client0 gcc python3-evdev python3-gi pulseaudio-utils
 
 echo "==> Copying files / Dosyalar kopyalanıyor"
 mkdir -p "$BIN" "$APPS" "$SHARE/style/MaliitSiyah" "$CONF" "$AUTOSTART" "$HOME/.config/systemd/user"

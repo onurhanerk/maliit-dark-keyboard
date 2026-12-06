@@ -18,6 +18,8 @@ Tested on a Lenovo Yoga 6 13ALC7 with Zorin OS 18.
   - row spacing, key spacing, keyboard height
   - number row on/off (works for every layout)
   - shortcut row on/off
+  - word suggestions (suggestion bar) on/off
+  - key click sound on/off and volume
   - typing languages and default typing language
   - window language (English / Türkçe)
 - **Shortcut row** on top of the keyboard: **Esc · Tab · Fn · Ctrl · Super · Alt · Del · ← ↑ ↓ → · hide keyboard**.
@@ -28,6 +30,14 @@ Tested on a Lenovo Yoga 6 13ALC7 with Zorin OS 18.
   - Tapping **Super** twice presses Super on its own (opens the app menu).
   - Arrows and Del repeat while held.
   - The row is also there in browser address bars, search and e-mail fields, and on the symbols (?123) page.
+  - Next to the hide key there is a **key sound on/off** key.
+- **Key click sound** that actually plays: a short, deep "tock" with adjustable volume. Maliit's own click (Qt5
+  QSoundEffect) makes no sound on PipeWire, so the click is played by `maliit-tus-sunucu`. Holding **Backspace** clicks
+  on every deleted character.
+- **No accidental hiding:** dragging down on the keys (or between them) no longer slides the keyboard away. Use the hide
+  key instead; the keyboard still hides by itself in laptop mode.
+- **Readable suggestion bar:** with the extra rows the suggestion text had shrunk to a few pixels; it is now normal size
+  and not bold. The settings gear on the emoji key's corner reminds you that holding it opens **Settings…**.
   - These keys are pressed through a small virtual keyboard (`maliit-tus-sunucu`, uinput), so they work in every app and
     trigger system shortcuts too. Maliit's own key path on Wayland can't send Del, F keys or system shortcuts, and Tab
     came out as a letter in some apps.
@@ -82,7 +92,7 @@ Your color settings are kept.
 | `~/.local/bin/maliit-keyboard-dark` | Starts Maliit with the dark style and your settings |
 | `~/.local/bin/maliit-siyah-ayarlar` | Settings window |
 | `~/.local/bin/maliit-rakam-satiri` | Adds the shortcut row and the number row to the keyboard layouts |
-| `~/.local/bin/maliit-tus-sunucu` | Presses the shortcut-row keys on a virtual keyboard (user service `maliit-tus`) |
+| `~/.local/bin/maliit-tus-sunucu` | Presses the shortcut-row keys on a virtual keyboard and plays the key click (user service `maliit-tus`) |
 | `/etc/udev/rules.d/70-maliit-uinput.rules` | Lets your session create that virtual keyboard |
 | `~/.local/bin/maliit-settings-url` | Sends Maliit's "Settings…" entry to the settings window |
 | `~/.local/bin/maliit-tablet-izle` | Watches tablet mode and the keyboard (starts at login) |
@@ -112,7 +122,9 @@ ayar penceresi ve tablet modu düzeltmeleri.
 
 **Özellikler:** yuvarlak köşeli, çerçeveli siyah tuşlar; klavyenin üstünde **kısayol satırı** (Esc, Tab, Fn, Ctrl, Super,
 Alt, Del, oklar, klavyeyi gizle; Ctrl/Alt/Super/Fn tek dokunuşla sonraki tuşa uygulanır, Fn ile F1–F12, Home/End,
-PgUp/PgDn, Insert ve PrtSc; tarayıcı adres çubuğunda ve semboller sayfasında da görünür); renk, satır/tuş aralığı, klavye yüksekliği, rakam ve kısayol satırı ve yazma
+PgUp/PgDn, Insert ve PrtSc; tarayıcı adres çubuğunda ve semboller sayfasında da görünür); ses seviyesi ayarlanabilen tok
+tuş sesi (Sil basılı tutulunca her silmede çalar) ve gizle tuşunun yanında ses aç/kapa tuşu; tuşların üstünden aşağı
+kaydırınca klavyenin yanlışlıkla kapanmaması; okunur, kalın olmayan öneri satırı ve ayarlardan kapatılabilmesi; renk, satır/tuş aralığı, klavye yüksekliği, rakam ve kısayol satırı ve yazma
 dilleri için ayar penceresi (Türkçe / English); ekran katlanınca açılan, dizüstü moduna dönünce kapanan klavye; klavye
 kapandığında dock'un pencerenin üstünde açık kalması sorununa düzeltme; tablet modunda Latte Dock'un büyütme efektini kapatma (dokununca simge büyük kalıyordu); çalışan "Ayarlar…" menüsü; animasyonsuz ekran döndürme.
 

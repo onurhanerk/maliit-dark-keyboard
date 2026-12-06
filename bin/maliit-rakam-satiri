@@ -18,7 +18,7 @@ KEYS = {
 DEFAULT = [("1", "!"), ("2", "@"), ("3", "#"), ("4", "$"), ("5", "%"), ("6", "^"),
            ("7", "&"), ("8", "*"), ("9", "("), ("0", ")"), ("-", "_"), ("=", "+")]
 ROW = re.compile(r"^        Row \{", re.M)
-CHARKEY = re.compile(r"^(\s+)CharKey \{ (?=label:)", re.M)
+CHARKEY = re.compile(r"^(\s+)CharKey \{ (?=(?:id: tikKey\d+; )?label:)", re.M)
 
 # Kısayol tuşları gerçek klavye gibi maliit-tus-sunucu (uinput) üzerinden basılır;
 # Maliit'in kendi tuş gönderimi Wayland'de Tab, Del, F tuşları ve sistem kısayollarında güvenilmez.
@@ -42,6 +42,48 @@ MOD_OBJ = """
         property bool alt: false
         property bool sup: false
         property bool fn: false
+        property bool ses: Keyboard.useAudioFeedback === true
+        function click() {   // açık/kapalı kararını maliit-tus-sunucu verir (key-press-feedback)
+            var x = new XMLHttpRequest();
+            x.open("GET", "http://127.0.0.1:47321/?t=%s&tik=1");
+            x.send();
+        }
+        // Sil basılı tutulunca her silmede tık: imleç her geri gittiğinde çalar. İmleci bildirmeyen
+        // uygulamalarda Maliit'in tekrar ritmi (500 ms, sonra 190 ms'den 50 ms'ye) taklit edilir.
+        property bool bsHeld: false
+        property bool bsEvents: false
+        property double bsStart: 0
+        function bsPress() { bsHeld = true; bsEvents = false; bsStart = Date.now(); bsFallback.restart() }
+        function bsRelease() { bsHeld = false; bsFallback.stop(); bsRepeat.stop() }
+        property Connections bsWatch: Connections {
+            target: typeof input_method !== "undefined" ? input_method : null
+            ignoreUnknownSignals: true
+            function onCursorPositionChanged() {
+                if (kbMod.bsHeld && Date.now() - kbMod.bsStart > 400) {
+                    kbMod.bsEvents = true;
+                    kbMod.bsRepeat.stop();
+                    kbMod.click();
+                }
+            }
+        }
+        property Timer bsFallback: Timer {
+            interval: 520
+            onTriggered: if (kbMod.bsHeld && !kbMod.bsEvents) { kbMod.click(); kbMod.bsRepeat.interval = 190; kbMod.bsRepeat.start() }
+        }
+        property Timer bsRepeat: Timer {
+            repeat: true
+            onTriggered: {
+                if (kbMod.bsEvents || !kbMod.bsHeld) { stop(); return }
+                kbMod.click();
+                interval = Math.max(50, interval - 10);
+            }
+        }
+        function toggleSound() {
+            ses = !ses;
+            var x = new XMLHttpRequest();
+            x.open("GET", "http://127.0.0.1:47321/?t=%s&ses=" + (ses ? "1" : "0"));
+            x.send();
+        }
         readonly property bool shift: panel.activeKeypadState !== "NORMAL"
         readonly property bool on: ctrl || alt || sup
         function combo(key) {
@@ -57,6 +99,53 @@ MOD_OBJ = """
             reset();
             if (panel.activeKeypadState === "SHIFTED")
                 panel.activeKeypadState = "NORMAL";
+        }
+        // Öneri satırındaki ilk öneri kalın olmasın. WordRibbon.qml sistem dosyası olduğundan
+        // öneri öğeleri oluştukça buradan kalınlık kapatılır.
+        property var ribbonList: null
+        function findList(item) {
+            if (!item) return null;
+            if (item.delegate !== undefined && item.contentItem !== undefined && item.model !== undefined) return item;
+            for (var i = 0; i < item.children.length; ++i) {
+                var r = findList(item.children[i]);
+                if (r) return r;
+            }
+            return null;
+        }
+        function unbold(item) {
+            if (item.font !== undefined && item.text !== undefined) item.font.bold = false;
+            for (var i = 0; i < item.children.length; ++i) unbold(item.children[i]);
+        }
+        property Connections ribbonWatch: Connections {
+            target: kbMod.ribbonList ? kbMod.ribbonList.contentItem : null
+            function onChildrenChanged() { kbMod.unbold(target) }
+        }
+        function pinPressAreas(item) {
+            if (!item) return;
+            if (item.swipedOut !== undefined && item.held !== undefined && item.cancelPress !== undefined) {
+                var pa = item;
+                pa.pressedChanged.connect(function() {
+                    if (pa.pressed) Qt.callLater(function() { if (pa.pressed) pa.held = true; });
+                });
+            }
+            for (var i = 0; i < item.children.length; ++i) pinPressAreas(item.children[i]);
+        }
+        // Boşluk tuşu kendi MouseArea'sını kullanır, pressed sinyali vermez; tık o alana bağlanır
+        function lastMouseArea(item) {
+            for (var i = item.children.length - 1; i >= 0; --i)
+                if (item.children[i].mouseX !== undefined && item.children[i].pressAndHold !== undefined)
+                    return item.children[i];
+            return null;
+        }
+        Component.onCompleted: {
+            // Klavye aşağı sürüklenerek gizlenmesin (Keyboard.qml'deki swipeArea)
+            if (typeof swipeArea !== "undefined" && swipeArea.drag)
+                swipeArea.drag.target = null;
+            // Tuşların kendi dokunma alanı (PressArea) parmak aşağı kayınca klavyeyi çekip gizliyor;
+            // "held" iken bunu yapmıyor. Her basıştan hemen sonra held açılır.
+            pinPressAreas(parent);
+            ribbonList = findList(typeof wordRibbon !== "undefined" ? wordRibbon : null);
+            if (ribbonList) unbold(ribbonList.contentItem);
         }
         // Basılı tutunca tekrar (oklar, Del…)
         property Timer repeat: Timer {
@@ -101,27 +190,34 @@ def shortcut_row():
         else:
             shown, c = q(label), f"kbMod.combo({q(name)})"
         return (f'CharKey {{ label: {shown}; shifted: {shown}; overridePressArea: true; noMagnifier: true; '
-                f'skipAutoCaps: true; fontSize: height / 3; onPressed: Feedback.keyPressed(); '
-                f'onPressAndHold: kbMod.hold({c}); onReleased: kbMod.release({c})')
+                f'skipAutoCaps: true; fontSize: height / 3; onPressed: kbMod.click(); '
+                f'onPressAndHold: kbMod.hold({c}); onReleased: kbMod.release({c}) ')
 
     def mod(label, prop, press=None):
         press = press or f"kbMod.{prop} = !kbMod.{prop}"
         return (f'CharKey {{ label: {q(label)}; shifted: {q(label)}; overridePressArea: true; noMagnifier: true; '
-                f'skipAutoCaps: true; fontSize: height / 3; onPressed: {{ Feedback.keyPressed(); {press} }}\n'
-                f'                {ON_BAR % prop}')
+                f'skipAutoCaps: true; fontSize: height / 3; onPressed: {{ kbMod.click(); {press} }}\n'
+                f'                {ON_BAR % prop} ')
 
     # Super'e ikinci kez (araya tuş girmeden) dokunmak tek başına Super basar (uygulama menüsü)
     super_press = 'if (kbMod.sup) { kbMod.reset(); kbMod.send("meta") } else kbMod.sup = true'
-    hide = ('CharKey { label: ""; shifted: ""; iconNormal: "input-keyboard-virtual-hide"; '
+    # Tuş sesi aç/kapa ve klavyeyi gizle tek tuş yerini paylaşır (Maliit tuş genişliğini satırdaki öğe sayısından hesaplar)
+    icon = 'kbMod.ses ? "audio-volume-high" : "audio-volume-muted"'
+    half = 'width: panel.keyWidth / 2; height: parent.height; overridePressArea: true; noMagnifier: true; skipAutoCaps: true; '
+    # Kenar tuşu gibi 2 tuş genişliğinde (Esc'nin leftSide payıyla simetrik), görünen kısım soldaki yarısı
+    hide = ('Row { height: panel.keyHeight; width: panel.keyWidth * 2\n'
+            f'                CharKey {{ label: ""; shifted: ""; iconNormal: {icon}; iconShifted: {icon}; iconCapsLock: {icon}; '
+            f'{half}onPressed: kbMod.toggleSound() }}\n'
+            '                CharKey { label: ""; shifted: ""; iconNormal: "input-keyboard-virtual-hide"; '
             'iconShifted: "input-keyboard-virtual-hide"; iconCapsLock: "input-keyboard-virtual-hide"; '
-            'overridePressArea: true; noMagnifier: true; skipAutoCaps: true; '
-            'onPressed: { kbMod.reset(); Keyboard.hide() }')
+            f'{half}onPressed: {{ kbMod.click(); kbMod.reset(); Keyboard.hide() }} }}\n'
+            '            ')
     keys = [key("Esc", "esc", "PrtSc", "print"), key("Tab", "tab"),
             mod("Fn", "fn"), mod("Ctrl", "ctrl"), mod("Super", "sup", super_press), mod("Alt", "alt"),
             key("Del", "delete", "Ins", "insert"),
             key("←", "left", "Home", "home"), key("↑", "up", "PgUp", "pageup"),
             key("↓", "down", "PgDn", "pagedown"), key("→", "right", "End", "end"), hide]
-    return row("            " + k.replace("CharKey { ", "CharKey { " + side(i, len(keys)), 1) + " }"
+    return row("            " + (k if k.startswith("Row") else k.replace("CharKey { ", "CharKey { " + side(i, len(keys)), 1)) + "}"
                for i, k in enumerate(keys))
 
 
@@ -137,7 +233,7 @@ def number_row(lang, text):
             c = f"kbMod.combo(kbMod.fn ? {q(f'f{i + 1}')} : {q(label)})"
             lines.append(f'            CharKey {{ {side(i, len(keys))}label: kbMod.fn ? {f} : {q(label)}; '
                          f'shifted: kbMod.fn ? {f} : {q(shifted)}; overridePressArea: kbMod.fn || kbMod.on; '
-                         f'onReleased: if (overridePressArea) {{ kbMod.send({c}); Qt.callLater(kbMod.used) }} }}')
+                         f'onPressed: kbMod.click(); onReleased: if (overridePressArea) {{ kbMod.send({c}); Qt.callLater(kbMod.used) }} }}')
         else:
             lines.append(f'            CharKey {{ {side(i, len(keys))}label: {q(label)}; shifted: {q(shifted)} }}')
     return row(lines)
@@ -147,6 +243,38 @@ SYMBOLS_SRC = "/usr/lib/x86_64-linux-gnu/maliit/keyboard2/qml/languages/Keyboard
 SYMBOLS_DST = os.path.join(DST, "Keyboard_symbols.qml")
 
 
+KEYLINE = re.compile(r"^(\s*)(\w*Key)(\s*\{)(.*)\}\s*$", re.M)
+
+
+def add_click(body):
+    """Düzendeki her tuşa (tek satırlık tanımlar) basınca tık çalan bir Connections ekler.
+    Tuşun kendi onPressed işleyicisi (Shift, Backspace…) ezilmesin diye ayrı bağlantı kullanılır."""
+    n = [0]
+
+    def sub(m):
+        indent, kind, brace, inner = m.groups()
+        ident = re.search(r"\bid:\s*(\w+)", inner)
+        if ident:
+            ident = ident.group(1)
+        else:
+            n[0] += 1
+            ident = f"tikKey{n[0]}"
+            inner = f" id: {ident};" + inner
+        inner = inner.rstrip()
+        if inner and not inner.endswith(";"):
+            inner += ";"
+        if kind == "SpaceKey":
+            return (f"{indent}{kind}{brace}{inner} Connections {{ target: kbMod.lastMouseArea({ident}); "
+                    "function onPressed() { kbMod.click() } } }")
+        if kind == "BackspaceKey":
+            handlers = (f"function onPressed() {{ kbMod.click(); kbMod.bsPress() }}\n{indent}    "
+                        "function onReleased() { kbMod.bsRelease() }")
+        else:
+            handlers = "function onPressed() { kbMod.click() }"
+        return f"{indent}{kind}{brace}{inner} Connections {{ target: {ident}; {handlers} }} }}"
+    return KEYLINE.sub(sub, body)
+
+
 def transform(text, lang=None):
     """Kısayol satırını ve (lang verilirse) rakam satırını ilk satırın önüne ekler."""
     m = ROW.search(text)
@@ -154,10 +282,12 @@ def transform(text, lang=None):
     extra = ""
     if KISAYOL:
         extra += shortcut_row()
+        body = add_click(body)
         body = CHARKEY.sub(lambda c: c.group(1) + "CharKey { " + MOD_CHAR + "\n" + c.group(1) + "    ", body)
         head = re.sub(r"^KeyPad \{\n", lambda k: k.group(0) + MOD_OBJ.replace("%s", TOKEN), head, count=1, flags=re.M)
         # "?123" sayfası da kısayol satırlı kopyayı açsın
         head = head.replace('symbols: "languages/Keyboard_symbols.qml"', f'symbols: "file://{SYMBOLS_DST}"')
+        body = re.sub(r"(LanguageKey\s*\{)", r'\1 annotation: "⚙";', body)
     if RAKAM and lang:
         extra += number_row(lang, text)
     return head + extra + body

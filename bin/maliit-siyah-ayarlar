@@ -14,7 +14,7 @@ DEFAULTS = {
     "arkaPlan": "#000000", "tusRengi": "#121212", "basiliRenk": "#3a3a3a",
     "cerceveRengi": "#5a5a5a", "cerceveKalinligi": 1, "koseYaricapi": 6, "yaziRengi": "#ffffff",
     "satirAraligi": 1.0, "tusAraligi": 0.5, "tusYuksekligi": 34, "sayiSatiri": False,
-    "kisayolSatiri": True,
+    "kisayolSatiri": True, "tusSesiSeviyesi": 100,
 }
 COLORS = ["arkaPlan", "tusRengi", "basiliRenk", "cerceveRengi", "yaziRengi"]
 
@@ -40,6 +40,9 @@ TEXT = {
     "screen": (" % ekran", " % of screen"),
     "sayiSatiri": ("Rakam satırını göster", "Show number row"),
     "kisayolSatiri": ("Kısayol satırını göster (Esc, Ctrl, oklar…)", "Show shortcut row (Esc, Ctrl, arrows…)"),
+    "oneriler": ("Kelime önerileri (öneri satırı)", "Word suggestions (suggestion bar)"),
+    "tusSesi": ("Tuş sesi", "Key click sound"),
+    "tusSesiSeviyesi": ("Tuş sesi seviyesi", "Key click volume"),
     "apply": ("Uygula", "Apply"),
     "reset": ("Varsayılana dön", "Reset to defaults"),
 }
@@ -54,10 +57,17 @@ def language_name(code):
     return name[:1].upper() + name[1:] if name else code
 
 
+def gsettings_set(key, on):
+    subprocess.run(["gsettings", "set", GSCHEMA, key, "true" if on else "false"])
+
+
 def gsettings_get(key, default):
     try:
         out = subprocess.run(["gsettings", "get", GSCHEMA, key], capture_output=True, text=True).stdout
-        return ast.literal_eval(out.strip().removeprefix("@as "))
+        out = out.strip().removeprefix("@as ")
+        if out in ("true", "false"):
+            return out == "true"
+        return ast.literal_eval(out)
     except (ValueError, SyntaxError):
         return default
 
@@ -144,16 +154,28 @@ class Window(QWidget):
         self.height_ = QSpinBox(); self.height_.setRange(20, 60); self.height_.setSuffix(self.t("screen"))
         self.numbers = QCheckBox()
         self.shortcuts = QCheckBox()
+        # Öneri satırını hem kelime tahmini hem yazım denetimi açar; ikisi birlikte değiştirilir
+        self.suggestions = QCheckBox()
+        self.suggestions.setChecked(gsettings_get("predictive-text", True) or gsettings_get("spell-checking", True))
+        # Öneriler ve tuş sesi Maliit'in kendi ayarları: işaretlenince hemen geçerli olur, Uygula gerekmez
+        self.suggestions.toggled.connect(self.setSuggestions)
+        self.sound = QCheckBox(); self.sound.setChecked(gsettings_get("key-press-feedback", False))
+        self.sound.toggled.connect(lambda b: gsettings_set("key-press-feedback", b))
+        self.volume = QSpinBox(); self.volume.setRange(10, 300); self.volume.setSingleStep(10); self.volume.setSuffix(" %")
         self.rowGap.valueChanged.connect(lambda n: self.setValue("satirAraligi", n))
         self.keyGap.valueChanged.connect(lambda n: self.setValue("tusAraligi", n))
         self.height_.valueChanged.connect(lambda n: self.setValue("tusYuksekligi", n))
         self.numbers.toggled.connect(lambda b: self.setValue("sayiSatiri", b))
         self.shortcuts.toggled.connect(lambda b: self.setValue("kisayolSatiri", b))
+        self.volume.valueChanged.connect(lambda n: self.setValue("tusSesiSeviyesi", n))
         form.addRow(self.t("satirAraligi"), self.rowGap)
         form.addRow(self.t("tusAraligi"), self.keyGap)
         form.addRow(self.t("tusYuksekligi"), self.height_)
         form.addRow(self.t("sayiSatiri"), self.numbers)
         form.addRow(self.t("kisayolSatiri"), self.shortcuts)
+        form.addRow(self.t("oneriler"), self.suggestions)
+        form.addRow(self.t("tusSesi"), self.sound)
+        form.addRow(self.t("tusSesiSeviyesi"), self.volume)
 
         self.preview = Preview(self)
         apply = QPushButton(self.t("apply")); apply.setDefault(True); apply.setMinimumHeight(40)
@@ -210,7 +232,8 @@ class Window(QWidget):
             b.setStyleSheet(f"background:{c.name()}; color:{fg}; border:1px solid #888; border-radius:6px;")
         self.border.blockSignals(True); self.border.setValue(int(self.values["cerceveKalinligi"])); self.border.blockSignals(False)
         self.radius.blockSignals(True); self.radius.setValue(int(self.values["koseYaricapi"])); self.radius.blockSignals(False)
-        for w, k in ((self.rowGap, "satirAraligi"), (self.keyGap, "tusAraligi"), (self.height_, "tusYuksekligi")):
+        for w, k in ((self.rowGap, "satirAraligi"), (self.keyGap, "tusAraligi"), (self.height_, "tusYuksekligi"),
+                     (self.volume, "tusSesiSeviyesi")):
             w.blockSignals(True); w.setValue(self.values[k]); w.blockSignals(False)
         self.numbers.blockSignals(True); self.numbers.setChecked(self.values["sayiSatiri"]); self.numbers.blockSignals(False)
         self.shortcuts.blockSignals(True); self.shortcuts.setChecked(self.values["kisayolSatiri"]); self.shortcuts.blockSignals(False)
@@ -238,12 +261,22 @@ class Window(QWidget):
         self.settings.sync()
         subprocess.run(["gsettings", "set", GSCHEMA, "enabled-languages", str(self.enabled)])
         subprocess.run(["gsettings", "set", GSCHEMA, "active-language", self.active])
+        self.restartKeyboard()
+
+    def setSuggestions(self, on):
+        # Maliit öneri ayarını canlı izlemiyor; klavye yeniden başlatılır
+        gsettings_set("predictive-text", on)
+        gsettings_set("spell-checking", on)
+        self.restartKeyboard()
+
+    def restartKeyboard(self):
         # Klavyeyi KWin üzerinden kapatıp açar. pkill kullanılmaz: KWin onu çökme sayar,
         # art arda 5 çökmeden sonra klavyeyi oturum boyunca bir daha başlatmaz.
         self.applyButton.setEnabled(False)
+        self.suggestions.setEnabled(False)
         self.setVirtualKeyboard(False)
         QTimer.singleShot(1000, lambda: self.setVirtualKeyboard(True))
-        QTimer.singleShot(3000, lambda: self.applyButton.setEnabled(True))
+        QTimer.singleShot(3000, lambda: (self.applyButton.setEnabled(True), self.suggestions.setEnabled(True)))
 
     def setVirtualKeyboard(self, on):
         subprocess.run(["gdbus", "call", "--session", "-d", "org.kde.KWin", "-o", "/VirtualKeyboard",
