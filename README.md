@@ -7,6 +7,9 @@ Tested on a Lenovo Yoga 6 13ALC7 with Zorin OS 18.
 
 [Türkçe açıklama aşağıda](#türkçe)
 
+> **See also:** [Plasma Tablet Tweaks](https://github.com/onurhanerk/plasma-tablet-tweaks): swipe in from the screen edge
+> to go Back, and auto-rotation that turns the screen once instead of leaving apps half drawn.
+
 ## Features
 
 - **Black keyboard** with softly rounded, bordered keys, so every key is easy to see.
@@ -123,4 +126,7 @@ cd maliit-dark-keyboard
 ```
 
 Kurulum bitince oturumu kapatıp yeniden aç. Güncellemek için aynı klasörde `git pull` ve `./install.sh`, kaldırmak için
-`./uninstall.sh` yeterli. Ayarlar, klavyenin dil menüsündeki **Ayarlar…** ya da uygulama menüsündeki **Klavye Görünümü** ile açılır.
+`./uninstall.sh` yeterli.
+
+**Ayrıca bak:** [Plasma Tablet Tweaks](https://github.com/onurhanerk/plasma-tablet-tweaks): ekranın kenarından içeri
+kaydırınca geri gitme ve uygulamaları yarım bırakmayan, ekranı tek seferde döndüren otomatik döndürme. Ayarlar, klavyenin dil menüsündeki **Ayarlar…** ya da uygulama menüsündeki **Klavye Görünümü** ile açılır.
