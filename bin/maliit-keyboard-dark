@@ -14,8 +14,12 @@ d.update(keyMargins=gap, rowMarginLandscape=row, rowMarginPortrait=row,
 json.dump(d, open(os.path.expanduser("~/.local/share/maliit/keyboard2/devices/tablet.json"), "w"), indent=2)
 PY
 
-if [ "$(get sayiSatiri false)" = "true" ]; then
-    "$HOME/.local/bin/maliit-rakam-satiri"
+# Kısayol satırı (Esc, Tab, Ctrl, Alt, Del, oklar, gizle) ve rakam satırı dil dosyalarının kopyasına eklenir
+satirlar=""
+[ "$(get sayiSatiri false)" = "true" ] && satirlar="$satirlar --rakam"
+[ "$(get kisayolSatiri true)" = "true" ] && satirlar="$satirlar --kisayol"
+if [ -n "$satirlar" ]; then
+    "$HOME/.local/bin/maliit-rakam-satiri" $satirlar
     export MALIIT_KEYBOARD_LANGUAGES_PATH="$HOME/.local/share/maliit-siyah/languages"
 fi
 

@@ -13,10 +13,10 @@ AUTOSTART="$HOME/.config/autostart"
 echo "==> Installing required packages (your password may be asked) / Gerekli paketler kuruluyor"
 sudo apt-get install -y maliit-keyboard python3-pyqt5 qml-module-qt-labs-settings \
     qml-module-qtquick-controls2 qml-module-qtquick-templates2 libkf5config-bin \
-    libglib2.0-bin qtchooser libwayland-client0 gcc
+    libglib2.0-bin qtchooser libwayland-client0 gcc python3-evdev
 
 echo "==> Copying files / Dosyalar kopyalanıyor"
-mkdir -p "$BIN" "$APPS" "$SHARE/style/MaliitSiyah" "$CONF" "$AUTOSTART"
+mkdir -p "$BIN" "$APPS" "$SHARE/style/MaliitSiyah" "$CONF" "$AUTOSTART" "$HOME/.config/systemd/user"
 for f in bin/*; do
     install -m 755 "$f" "$BIN/"
 done
@@ -27,6 +27,14 @@ done
 sed "s|@HOME@|$HOME|g" autostart/maliit-tablet-izle.desktop > "$AUTOSTART/maliit-tablet-izle.desktop"
 # Var olan ayarları ezme
 [ -f "$CONF/stil.conf" ] || cp config/stil.conf "$CONF/stil.conf"
+cp systemd/maliit-tus.service "$HOME/.config/systemd/user/"
+
+echo "==> Allowing the shortcut keys to use a virtual keyboard (uinput) / Kısayol tuşları için sanal klavye izni"
+sudo install -m 644 udev/70-maliit-uinput.rules /etc/udev/rules.d/
+sudo udevadm control --reload-rules
+sudo udevadm trigger --subsystem-match=misc --sysname-match=uinput
+systemctl --user daemon-reload
+systemctl --user enable --now maliit-tus.service || true
 
 echo "==> Building pointer mover / İmleç taşıyıcı derleniyor"
 gcc -O2 -o "$BIN/imlec-tasi" src/imlec-tasi.c /usr/lib/x86_64-linux-gnu/libwayland-client.so.0

@@ -14,6 +14,7 @@ DEFAULTS = {
     "arkaPlan": "#000000", "tusRengi": "#121212", "basiliRenk": "#3a3a3a",
     "cerceveRengi": "#5a5a5a", "cerceveKalinligi": 1, "koseYaricapi": 6, "yaziRengi": "#ffffff",
     "satirAraligi": 1.0, "tusAraligi": 0.5, "tusYuksekligi": 34, "sayiSatiri": False,
+    "kisayolSatiri": True,
 }
 COLORS = ["arkaPlan", "tusRengi", "basiliRenk", "cerceveRengi", "yaziRengi"]
 
@@ -38,6 +39,7 @@ TEXT = {
     "tusYuksekligi": ("Klavye yüksekliği", "Keyboard height"),
     "screen": (" % ekran", " % of screen"),
     "sayiSatiri": ("Rakam satırını göster", "Show number row"),
+    "kisayolSatiri": ("Kısayol satırını göster (Esc, Ctrl, oklar…)", "Show shortcut row (Esc, Ctrl, arrows…)"),
     "apply": ("Uygula", "Apply"),
     "reset": ("Varsayılana dön", "Reset to defaults"),
 }
@@ -141,14 +143,17 @@ class Window(QWidget):
         self.keyGap = QDoubleSpinBox(); self.keyGap.setRange(0, 15); self.keyGap.setSingleStep(0.5); self.keyGap.setDecimals(1); self.keyGap.setSuffix(" px")
         self.height_ = QSpinBox(); self.height_.setRange(20, 60); self.height_.setSuffix(self.t("screen"))
         self.numbers = QCheckBox()
+        self.shortcuts = QCheckBox()
         self.rowGap.valueChanged.connect(lambda n: self.setValue("satirAraligi", n))
         self.keyGap.valueChanged.connect(lambda n: self.setValue("tusAraligi", n))
         self.height_.valueChanged.connect(lambda n: self.setValue("tusYuksekligi", n))
         self.numbers.toggled.connect(lambda b: self.setValue("sayiSatiri", b))
+        self.shortcuts.toggled.connect(lambda b: self.setValue("kisayolSatiri", b))
         form.addRow(self.t("satirAraligi"), self.rowGap)
         form.addRow(self.t("tusAraligi"), self.keyGap)
         form.addRow(self.t("tusYuksekligi"), self.height_)
         form.addRow(self.t("sayiSatiri"), self.numbers)
+        form.addRow(self.t("kisayolSatiri"), self.shortcuts)
 
         self.preview = Preview(self)
         apply = QPushButton(self.t("apply")); apply.setDefault(True); apply.setMinimumHeight(40)
@@ -208,6 +213,7 @@ class Window(QWidget):
         for w, k in ((self.rowGap, "satirAraligi"), (self.keyGap, "tusAraligi"), (self.height_, "tusYuksekligi")):
             w.blockSignals(True); w.setValue(self.values[k]); w.blockSignals(False)
         self.numbers.blockSignals(True); self.numbers.setChecked(self.values["sayiSatiri"]); self.numbers.blockSignals(False)
+        self.shortcuts.blockSignals(True); self.shortcuts.setChecked(self.values["kisayolSatiri"]); self.shortcuts.blockSignals(False)
         self.preview.update()
 
     def setValue(self, key, value):

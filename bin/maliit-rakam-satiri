@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
-# Maliit dil dosyalarının rakam satırlı kopyasını ~/.local/share/maliit-siyah/languages içine kurar.
+# Maliit dil dosyalarının kısayol satırlı (Esc, Tab, Fn, Ctrl, Super, Alt, Del, oklar, gizle) ve isteğe bağlı
+# rakam satırlı kopyasını ~/.local/share/maliit-siyah/languages içine kurar.
+# Kullanım: maliit-rakam-satiri [--rakam] [--kisayol]
 # Değişmeyen dosyalar sisteme bağlantı olarak kalır, yalnızca ana düzen dosyası (Keyboard_<dil>.qml) kopyalanır.
-import os, re, shutil
+import os, re, shutil, sys
+
+RAKAM = "--rakam" in sys.argv
+KISAYOL = "--kisayol" in sys.argv
 
 SRC = "/usr/lib/x86_64-linux-gnu/maliit/keyboard2/languages"
 DST = os.path.expanduser("~/.local/share/maliit-siyah/languages")
@@ -13,6 +18,111 @@ KEYS = {
 DEFAULT = [("1", "!"), ("2", "@"), ("3", "#"), ("4", "$"), ("5", "%"), ("6", "^"),
            ("7", "&"), ("8", "*"), ("9", "("), ("0", ")"), ("-", "_"), ("=", "+")]
 ROW = re.compile(r"^        Row \{", re.M)
+CHARKEY = re.compile(r"^(\s+)CharKey \{ (?=label:)", re.M)
+
+# Kısayol tuşları gerçek klavye gibi maliit-tus-sunucu (uinput) üzerinden basılır;
+# Maliit'in kendi tuş gönderimi Wayland'de Tab, Del, F tuşları ve sistem kısayollarında güvenilmez.
+KEYFILE = os.path.expanduser("~/.config/maliit-siyah/tus-anahtari")
+if not os.path.exists(KEYFILE):
+    import secrets
+    os.makedirs(os.path.dirname(KEYFILE), exist_ok=True)
+    try:
+        fd = os.open(KEYFILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        os.write(fd, secrets.token_hex(16).encode())
+        os.close(fd)
+    except FileExistsError:
+        pass
+TOKEN = open(KEYFILE).read().strip() if KISAYOL else ""
+
+# Ctrl/Alt/Super/Fn tek dokunuşla bir sonraki tuşa uygulanır; Shift açıksa kombinasyona eklenir
+MOD_OBJ = """
+    QtObject {
+        id: kbMod
+        property bool ctrl: false
+        property bool alt: false
+        property bool sup: false
+        property bool fn: false
+        readonly property bool shift: panel.activeKeypadState !== "NORMAL"
+        readonly property bool on: ctrl || alt || sup
+        function combo(key) {
+            return (ctrl ? "ctrl " : "") + (alt ? "alt " : "") + (sup ? "meta " : "") + (shift ? "shift " : "") + key;
+        }
+        function send(c) {
+            var x = new XMLHttpRequest();
+            x.open("GET", "http://127.0.0.1:47321/?t=%s&c=" + encodeURIComponent(c));
+            x.send();
+        }
+        function reset() { ctrl = false; alt = false; sup = false; fn = false }
+        function used() {
+            reset();
+            if (panel.activeKeypadState === "SHIFTED")
+                panel.activeKeypadState = "NORMAL";
+        }
+        // Basılı tutunca tekrar (oklar, Del…)
+        property Timer repeat: Timer {
+            property string combo
+            interval: 60; repeat: true
+            onTriggered: kbMod.send(combo)
+        }
+        function hold(c) { repeat.combo = c; send(c); repeat.start() }
+        function release(c) {
+            if (repeat.running) repeat.stop(); else send(c);
+            Qt.callLater(used);
+        }
+    }
+"""
+# Harf tuşları: değiştirici açıksa Maliit'i atlayıp kombinasyonu sanal klavyeden basar.
+# used() sonraya bırakılır; hemen sıfırlansa PressArea aynı bırakışta harfi bir de normal gönderir.
+MOD_CHAR = ('overridePressArea: kbMod.on; '
+            'onReleased: if (overridePressArea) { kbMod.send(kbMod.combo(label)); Qt.callLater(kbMod.used) }')
+ON_BAR = ("Rectangle { anchors.horizontalCenter: parent.horizontalCenter; y: panel.keyHeight - Device.rowMarginLandscape - height - 4; "
+          "width: parent.width * 0.4; height: 3; radius: 1.5; color: \"#3daee9\"; visible: kbMod.%s }")
+
+
+def q(text):
+    return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def row(keys):
+    return ("        Row {\n            anchors.horizontalCenter: parent.horizontalCenter;\n"
+            "            spacing: 0\n\n" + "\n".join(keys) + "\n        }\n\n")
+
+
+def side(i, n):
+    return "leftSide: true; " if i == 0 else "rightSide: true; " if i == n - 1 else ""
+
+
+def shortcut_row():
+    # (etiket, tuş adı, Fn etiketi, Fn tuş adı)
+    def key(label, name, fn_label="", fn_name=""):
+        if fn_name:
+            shown = f"kbMod.fn ? {q(fn_label)} : {q(label)}"
+            c = f"kbMod.combo(kbMod.fn ? {q(fn_name)} : {q(name)})"
+        else:
+            shown, c = q(label), f"kbMod.combo({q(name)})"
+        return (f'CharKey {{ label: {shown}; shifted: {shown}; overridePressArea: true; noMagnifier: true; '
+                f'skipAutoCaps: true; fontSize: height / 3; onPressed: Feedback.keyPressed(); '
+                f'onPressAndHold: kbMod.hold({c}); onReleased: kbMod.release({c})')
+
+    def mod(label, prop, press=None):
+        press = press or f"kbMod.{prop} = !kbMod.{prop}"
+        return (f'CharKey {{ label: {q(label)}; shifted: {q(label)}; overridePressArea: true; noMagnifier: true; '
+                f'skipAutoCaps: true; fontSize: height / 3; onPressed: {{ Feedback.keyPressed(); {press} }}\n'
+                f'                {ON_BAR % prop}')
+
+    # Super'e ikinci kez (araya tuş girmeden) dokunmak tek başına Super basar (uygulama menüsü)
+    super_press = 'if (kbMod.sup) { kbMod.reset(); kbMod.send("meta") } else kbMod.sup = true'
+    hide = ('CharKey { label: ""; shifted: ""; iconNormal: "input-keyboard-virtual-hide"; '
+            'iconShifted: "input-keyboard-virtual-hide"; iconCapsLock: "input-keyboard-virtual-hide"; '
+            'overridePressArea: true; noMagnifier: true; skipAutoCaps: true; '
+            'onPressed: { kbMod.reset(); Keyboard.hide() }')
+    keys = [key("Esc", "esc", "PrtSc", "print"), key("Tab", "tab"),
+            mod("Fn", "fn"), mod("Ctrl", "ctrl"), mod("Super", "sup", super_press), mod("Alt", "alt"),
+            key("Del", "delete", "Ins", "insert"),
+            key("←", "left", "Home", "home"), key("↑", "up", "PgUp", "pageup"),
+            key("↓", "down", "PgDn", "pagedown"), key("→", "right", "End", "end"), hide]
+    return row("            " + k.replace("CharKey { ", "CharKey { " + side(i, len(keys)), 1) + " }"
+               for i, k in enumerate(keys))
 
 
 def number_row(lang, text):
@@ -22,26 +132,57 @@ def number_row(lang, text):
     keys = KEYS.get(lang, DEFAULT)[:max(10, min(12, first))]
     lines = []
     for i, (label, shifted) in enumerate(keys):
-        side = "; leftSide: true" if i == 0 else "; rightSide: true" if i == len(keys) - 1 else ""
-        shifted = shifted.replace("\\", "\\\\").replace('"', '\\"')
-        lines.append(f'            CharKey {{ label: "{label}"; shifted: "{shifted}"{side} }}')
-    return ("        Row {\n            anchors.horizontalCenter: parent.horizontalCenter;\n"
-            "            spacing: 0\n\n" + "\n".join(lines) + "\n        }\n\n")
+        if KISAYOL:  # Fn açıkken F1…F12, Ctrl/Alt/Super ile kombinasyon
+            f = q(f"F{i + 1}")
+            c = f"kbMod.combo(kbMod.fn ? {q(f'f{i + 1}')} : {q(label)})"
+            lines.append(f'            CharKey {{ {side(i, len(keys))}label: kbMod.fn ? {f} : {q(label)}; '
+                         f'shifted: kbMod.fn ? {f} : {q(shifted)}; overridePressArea: kbMod.fn || kbMod.on; '
+                         f'onReleased: if (overridePressArea) {{ kbMod.send({c}); Qt.callLater(kbMod.used) }} }}')
+        else:
+            lines.append(f'            CharKey {{ {side(i, len(keys))}label: {q(label)}; shifted: {q(shifted)} }}')
+    return row(lines)
+
+
+SYMBOLS_SRC = "/usr/lib/x86_64-linux-gnu/maliit/keyboard2/qml/languages/Keyboard_symbols.qml"
+SYMBOLS_DST = os.path.join(DST, "Keyboard_symbols.qml")
+
+
+def transform(text, lang=None):
+    """Kısayol satırını ve (lang verilirse) rakam satırını ilk satırın önüne ekler."""
+    m = ROW.search(text)
+    head, body = text[:m.start()], text[m.start():]
+    extra = ""
+    if KISAYOL:
+        extra += shortcut_row()
+        body = CHARKEY.sub(lambda c: c.group(1) + "CharKey { " + MOD_CHAR + "\n" + c.group(1) + "    ", body)
+        head = re.sub(r"^KeyPad \{\n", lambda k: k.group(0) + MOD_OBJ.replace("%s", TOKEN), head, count=1, flags=re.M)
+        # "?123" sayfası da kısayol satırlı kopyayı açsın
+        head = head.replace('symbols: "languages/Keyboard_symbols.qml"', f'symbols: "file://{SYMBOLS_DST}"')
+    if RAKAM and lang:
+        extra += number_row(lang, text)
+    return head + extra + body
 
 
 shutil.rmtree(DST, ignore_errors=True)
 os.makedirs(DST)
+if KISAYOL:
+    sym = open(SYMBOLS_SRC).read().replace('import "../keys"', f'import "file://{os.path.dirname(os.path.dirname(SYMBOLS_SRC))}/keys"')
+    with open(SYMBOLS_DST, "w") as out:
+        out.write(transform(sym))
+
 for lang in sorted(os.listdir(SRC)):
     src, dst = os.path.join(SRC, lang), os.path.join(DST, lang)
-    main = os.path.join(src, f"Keyboard_{lang}.qml")
-    text = open(main).read() if os.path.isfile(main) else ""
-    m = ROW.search(text)
-    if not m:
+    # Ana düzen ve tarayıcı/e-posta alanlarının düzenleri (Keyboard_<dil>_url.qml, _email, _url_search)
+    layouts = {f: open(os.path.join(src, f)).read() for f in os.listdir(src)
+               if re.fullmatch(rf"Keyboard_{re.escape(lang)}(_\w+)?\.qml", f) and "symbols" not in f}
+    layouts = {f: t for f, t in layouts.items() if ROW.search(t)}
+    if not layouts:
         os.symlink(src, dst)
         continue
     os.makedirs(dst)
     for f in os.listdir(src):
-        if f != os.path.basename(main):
+        if f in layouts:
+            with open(os.path.join(dst, f), "w") as out:
+                out.write(transform(layouts[f], lang))
+        else:
             os.symlink(os.path.join(src, f), os.path.join(dst, f))
-    with open(os.path.join(dst, os.path.basename(main)), "w") as out:
-        out.write(text[:m.start()] + number_row(lang, text) + text[m.start():])

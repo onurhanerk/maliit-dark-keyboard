@@ -14,8 +14,20 @@ Tested on a Lenovo Yoga 6 13ALC7 with Zorin OS 18.
   - colors, border width, corner radius
   - row spacing, key spacing, keyboard height
   - number row on/off (works for every layout)
+  - shortcut row on/off
   - typing languages and default typing language
   - window language (English / Türkçe)
+- **Shortcut row** on top of the keyboard: **Esc · Tab · Fn · Ctrl · Super · Alt · Del · ← ↑ ↓ → · hide keyboard**.
+  - Ctrl, Alt, Super and Fn are one-tap modifiers: tap one (a blue line lights up under it), then tap a key. Several can be
+    combined, e.g. Ctrl, Alt, T. If Shift is on, it is added too (Shift + ← selects text, Ctrl + Shift + T reopens a tab).
+  - **Fn** turns the number row into **F1–F12**, ← → into **Home / End**, ↑ ↓ into **PgUp / PgDn**, Del into **Insert**
+    and Esc into **PrtSc**.
+  - Tapping **Super** twice presses Super on its own (opens the app menu).
+  - Arrows and Del repeat while held.
+  - The row is also there in browser address bars, search and e-mail fields, and on the symbols (?123) page.
+  - These keys are pressed through a small virtual keyboard (`maliit-tus-sunucu`, uinput), so they work in every app and
+    trigger system shortcuts too. Maliit's own key path on Wayland can't send Del, F keys or system shortcuts, and Tab
+    came out as a letter in some apps.
 - **Tablet mode:** the keyboard appears when you fold the screen, and it hides by itself when you go back to laptop mode.
 - **Dock fix:** on a touchscreen the pointer stays where you last tapped. That is usually the Enter key, right above the dock,
   so a dock such as Latte Dock stayed visible over the window. When the keyboard closes in tablet mode, the pointer is now
@@ -66,7 +78,9 @@ Your color settings are kept.
 |---|---|
 | `~/.local/bin/maliit-keyboard-dark` | Starts Maliit with the dark style and your settings |
 | `~/.local/bin/maliit-siyah-ayarlar` | Settings window |
-| `~/.local/bin/maliit-rakam-satiri` | Adds the number row to the keyboard layouts |
+| `~/.local/bin/maliit-rakam-satiri` | Adds the shortcut row and the number row to the keyboard layouts |
+| `~/.local/bin/maliit-tus-sunucu` | Presses the shortcut-row keys on a virtual keyboard (user service `maliit-tus`) |
+| `/etc/udev/rules.d/70-maliit-uinput.rules` | Lets your session create that virtual keyboard |
 | `~/.local/bin/maliit-settings-url` | Sends Maliit's "Settings…" entry to the settings window |
 | `~/.local/bin/maliit-tablet-izle` | Watches tablet mode and the keyboard (starts at login) |
 | `~/.local/bin/imlec-tasi` | Moves the pointer to a screen position (KWin fake input) |
@@ -74,6 +88,9 @@ Your color settings are kept.
 | `~/.config/maliit-siyah/stil.conf` | Your settings |
 
 ## Notes
+
+- The shortcut keys listen only on `127.0.0.1` and need a random key stored in `~/.config/maliit-siyah/tus-anahtari`.
+- Ctrl + letter combinations are mapped for the Turkish Q layout; on other QWERTY layouts Latin letters work the same way.
 
 - Touch scrolling in Konsole and other Qt apps works with **one finger**. Two-finger scrolling on the touchscreen is not supported.
 - Settings take effect when you press **Apply**, which restarts the keyboard through KWin. Do not restart Maliit with
@@ -90,7 +107,9 @@ MIT
 KDE Plasma 5.27 (Wayland) için, dokunmatik ekranlı 2'si 1 arada dizüstü bilgisayarlarda Maliit sanal klavyesine siyah tema,
 ayar penceresi ve tablet modu düzeltmeleri.
 
-**Özellikler:** yuvarlak köşeli, çerçeveli siyah tuşlar; renk, satır/tuş aralığı, klavye yüksekliği, rakam satırı ve yazma
+**Özellikler:** yuvarlak köşeli, çerçeveli siyah tuşlar; klavyenin üstünde **kısayol satırı** (Esc, Tab, Fn, Ctrl, Super,
+Alt, Del, oklar, klavyeyi gizle; Ctrl/Alt/Super/Fn tek dokunuşla sonraki tuşa uygulanır, Fn ile F1–F12, Home/End,
+PgUp/PgDn, Insert ve PrtSc; tarayıcı adres çubuğunda ve semboller sayfasında da görünür); renk, satır/tuş aralığı, klavye yüksekliği, rakam ve kısayol satırı ve yazma
 dilleri için ayar penceresi (Türkçe / English); ekran katlanınca açılan, dizüstü moduna dönünce kapanan klavye; klavye
 kapandığında dock'un pencerenin üstünde açık kalması sorununa düzeltme; tablet modunda Latte Dock'un büyütme efektini kapatma (dokununca simge büyük kalıyordu); çalışan "Ayarlar…" menüsü; animasyonsuz ekran döndürme.
 
